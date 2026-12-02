@@ -7,25 +7,30 @@ import { HandState } from './useHandTracker';
 const PARTICLE_COUNT = 3000;
 const BOUNDS = 20;
 const MAX_SPEED = 0.2;
+const FRAME_DEPTH = 7;
+const FRAME_FRONT = new THREE.Vector3(0, 0, FRAME_DEPTH);
+const AXES = ['x', 'y', 'z'] as const;
 
 interface MurmurationProps {
   handsRef: React.MutableRefObject<HandState[]>;
   volumeRef: React.MutableRefObject<number>;
+  keepInFrame?: boolean;
 }
 
-export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
+export function Murmuration({ handsRef, volumeRef, keepInFrame = false }: MurmurationProps) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const { viewport } = useThree();
   
   // Particle state
   const particles = useMemo(() => {
     const arr = [];
+    const startingSpan = keepInFrame ? BOUNDS * 0.4 : BOUNDS;
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       arr.push({
         position: new THREE.Vector3(
-          (Math.random() - 0.5) * BOUNDS,
-          (Math.random() - 0.5) * BOUNDS,
-          (Math.random() - 0.5) * BOUNDS
+          (Math.random() - 0.5) * startingSpan,
+          (Math.random() - 0.5) * startingSpan,
+          (Math.random() - 0.5) * startingSpan
         ),
         velocity: new THREE.Vector3(
           (Math.random() - 0.5) * MAX_SPEED,
@@ -37,7 +42,7 @@ export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
       });
     }
     return arr;
-  }, []);
+  }, [keepInFrame]);
 
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const noise3D = useMemo(() => createNoise3D(), []);
@@ -82,26 +87,43 @@ export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
     const time = state.clock.elapsedTime;
     customUniforms.uTime.value = time;
     const volume = volumeRef.current;
+    // The closest birds have the smallest visible area in the fixed course camera.
+    const front = keepInFrame ? viewport.getCurrentViewport(state.camera, FRAME_FRONT) : null;
+    const frameBounds = front && {
+      x: Math.max(0.2, front.width * 0.43 - 0.55),
+      y: Math.max(0.2, front.height * 0.43 - 0.55),
+      z: FRAME_DEPTH,
+    };
+    const interactionWidth = frameBounds ? frameBounds.x * 2 : viewport.width;
+    const interactionHeight = frameBounds ? frameBounds.y * 2 : viewport.height;
+    const orbitRadius = frameBounds && Math.min(frameBounds.x, frameBounds.y) * 0.42;
     
     // Map hands to world coordinates
     const worldHands = handsRef.current.map(hand => {
       // MediaPipe coordinates are 0-1, top-left origin
       // Three.js coordinates are centered
-      const x = (hand.x - 0.5) * viewport.width;
-      const y = -(hand.y - 0.5) * viewport.height;
-      // Z is approximate
-      const z = (hand.z * BOUNDS) - 5; 
+      const x = (hand.x - 0.5) * interactionWidth;
+      const y = -(hand.y - 0.5) * interactionHeight;
+      // The course detector supplies a 2D bounding box.
+      const z = frameBounds ? 0 : (hand.z * BOUNDS) - 5;
       
-      const vx = hand.velocity.x * viewport.width;
-      const vy = -hand.velocity.y * viewport.height;
+      const vx = hand.velocity.x * interactionWidth;
+      const vy = -hand.velocity.y * interactionHeight;
       const vz = hand.velocity.z * BOUNDS;
       
       const dirX = hand.direction.x;
       const dirY = -hand.direction.y;
       const dirZ = -hand.direction.z;
       
+      const pos = new THREE.Vector3(x, y, z);
+      if (frameBounds && orbitRadius && hand.gesture === 'fist') {
+        const orbitPadding = orbitRadius * 1.4;
+        pos.x = THREE.MathUtils.clamp(x, -frameBounds.x + orbitPadding, frameBounds.x - orbitPadding);
+        pos.y = THREE.MathUtils.clamp(y, -frameBounds.y + orbitPadding, frameBounds.y - orbitPadding);
+      }
+
       return {
-        pos: new THREE.Vector3(x, y, z),
+        pos,
         vel: new THREE.Vector3(vx, vy, vz),
         dir: new THREE.Vector3(dirX, dirY, dirZ).normalize(),
         gesture: hand.gesture
@@ -167,14 +189,25 @@ export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
             // Attract (Vortex) - Stronger
             isAttracted = true;
             handForceApplied = true;
-            const attractDir = handToParticle.clone().normalize().negate();
-            
-            // Add swirl component
-            const up = new THREE.Vector3(0, 1, 0);
-            const swirlDir = new THREE.Vector3().crossVectors(attractDir, up).normalize();
-            
-            p.acceleration.add(attractDir.multiplyScalar(force * 1.5));
-            p.acceleration.add(swirlDir.multiplyScalar(force * 3.0));
+            if (orbitRadius) {
+              // Keep the vortex open and turn it in the plane of the screen.
+              const radius = Math.hypot(handToParticle.x, handToParticle.y);
+              const angle = radius > 0.001 ? Math.atan2(handToParticle.y, handToParticle.x) : i;
+              const radialX = Math.cos(angle);
+              const radialY = Math.sin(angle);
+              const targetRadius = orbitRadius * (0.76 + (i % 11) * 0.046);
+              const correction = THREE.MathUtils.clamp((targetRadius - radius) * 0.5, -0.8, 0.8);
+              p.acceleration.x += radialX * correction - radialY * 0.24;
+              p.acceleration.y += radialY * correction + radialX * 0.24;
+              p.acceleration.z -= handToParticle.z * 0.06;
+            } else {
+              const attractDir = handToParticle.clone().normalize().negate();
+              const up = new THREE.Vector3(0, 1, 0);
+              const swirlDir = new THREE.Vector3().crossVectors(attractDir, up).normalize();
+
+              p.acceleration.add(attractDir.multiplyScalar(force * 1.5));
+              p.acceleration.add(swirlDir.multiplyScalar(force * 3.0));
+            }
           } else if (hand.gesture === 'pinch') {
             // Strong Point Attraction - Stronger
             isAttracted = true;
@@ -228,13 +261,18 @@ export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
       ).multiplyScalar(avoidFactor); // Separation is always important
       p.acceleration.add(separation);
 
-      // --- Soft Bounds (Turn back if too far) ---
-      if (p.position.x < -BOUNDS) p.acceleration.x += turnFactor;
-      if (p.position.x > BOUNDS) p.acceleration.x -= turnFactor;
-      if (p.position.y < -BOUNDS) p.acceleration.y += turnFactor;
-      if (p.position.y > BOUNDS) p.acceleration.y -= turnFactor;
-      if (p.position.z < -BOUNDS) p.acceleration.z += turnFactor;
-      if (p.position.z > BOUNDS) p.acceleration.z -= turnFactor;
+      // Steer inward before a bird reaches the edge of the visible volume.
+      for (const axis of AXES) {
+        const coordinate = p.position[axis];
+        const limit = frameBounds ? frameBounds[axis] : BOUNDS;
+        if (frameBounds) {
+          const margin = limit * 0.25;
+          const turn = THREE.MathUtils.clamp((Math.abs(coordinate) - (limit - margin)) / margin, 0, 1);
+          p.acceleration[axis] -= Math.sign(coordinate) * turn * turnFactor;
+        } else if (Math.abs(coordinate) > limit) {
+          p.acceleration[axis] -= Math.sign(coordinate) * turnFactor;
+        }
+      }
 
       // --- Peace Mode Orbit ---
       if (globalPeaceMode) {
@@ -266,6 +304,17 @@ export function Murmuration({ handsRef, volumeRef }: MurmurationProps) {
       }
 
       p.position.add(p.velocity);
+      if (frameBounds) {
+        // A sustained gesture can overpower the steering force.
+        for (const axis of AXES) {
+          const coordinate = p.position[axis];
+          if (Math.abs(coordinate) > frameBounds[axis]) {
+            const side = Math.sign(coordinate);
+            p.position[axis] = side * frameBounds[axis];
+            p.velocity[axis] = -side * Math.abs(p.velocity[axis]) * 0.65;
+          }
+        }
+      }
 
       // Update Instance
       dummy.position.copy(p.position);

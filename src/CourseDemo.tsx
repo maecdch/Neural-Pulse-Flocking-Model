@@ -108,17 +108,8 @@ export default function CourseDemo() {
   const box = detection?.box;
 
   return (
-    <main className="relative h-screen min-h-[440px] overflow-hidden bg-zinc-950 text-zinc-100">
-      <div className="absolute inset-0">
-        <Canvas camera={{ position: [0, 0, 18], fov: 60 }}>
-          <color attach="background" args={['#3b4759']} />
-          <ambientLight intensity={0.85} />
-          <directionalLight position={[10, 10, 5]} intensity={1.2} />
-          <Murmuration handsRef={handsRef} volumeRef={volumeRef} />
-        </Canvas>
-      </div>
-
-      <header className="absolute left-0 right-0 top-0 p-5 sm:p-7">
+    <main className="flex h-dvh min-h-[440px] flex-col overflow-hidden bg-[#3b4759] text-zinc-100">
+      <header className="shrink-0 px-5 pt-5 sm:px-7 sm:pt-7">
         <h1 className="text-2xl font-semibold">手势操控鸟群</h1>
         <p className="mt-2 text-sm text-zinc-200">张掌 · 驱散　 握拳 · 形成漩涡</p>
         <button
@@ -130,22 +121,32 @@ export default function CourseDemo() {
         {error && <p role="alert" className="mt-2 text-sm text-red-200">{error}</p>}
       </header>
 
-      <section className="absolute bottom-4 right-4 w-[min(24rem,calc(100%-2rem))] overflow-hidden rounded-lg border border-zinc-600 bg-zinc-950/90">
-        <div className="relative aspect-[4/3]">
-          <video ref={videoRef} muted playsInline className="h-full w-full -scale-x-100 object-fill" />
-          {box && (
-            <div
-              className="pointer-events-none absolute border-2 border-emerald-400"
-              style={{ left: (1 - box[2]) * 100 + '%', top: box[1] * 100 + '%',
-                width: (box[2] - box[0]) * 100 + '%', height: (box[3] - box[1]) * 100 + '%' }}
-            />
-          )}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4 md:flex-row md:gap-4">
+        <div className="relative min-h-0 min-w-0 flex-1 self-stretch overflow-hidden rounded-lg">
+          <Canvas camera={{ position: [0, 0, 26], fov: 60 }}>
+            <color attach="background" args={['#3b4759']} />
+            <ambientLight intensity={0.85} />
+            <directionalLight position={[10, 10, 5]} intensity={1.2} />
+            <Murmuration handsRef={handsRef} volumeRef={volumeRef} keepInFrame />
+          </Canvas>
         </div>
-        <p className="px-3 py-2 text-sm tabular-nums">
-          {detection ? `${gestures[detection.gesture]} · ${(detection.confidence * 100).toFixed(0)}%`
-            : detecting ? '未检测到指定手势' : running ? '正在启动检测…' : '摄像头已关闭'}
-        </p>
-      </section>
+        <section className="w-40 shrink-0 self-end overflow-hidden sm:w-52 md:w-[32%] md:max-w-sm md:self-center rounded-lg border border-zinc-600 bg-zinc-950/90">
+          <div className="relative aspect-[4/3]">
+            <video ref={videoRef} muted playsInline className="h-full w-full -scale-x-100 object-fill" />
+            {box && (
+              <div
+                className="pointer-events-none absolute border-2 border-emerald-400"
+                style={{ left: (1 - box[2]) * 100 + '%', top: box[1] * 100 + '%',
+                  width: (box[2] - box[0]) * 100 + '%', height: (box[3] - box[1]) * 100 + '%' }}
+              />
+            )}
+          </div>
+          <p className="px-3 py-2 text-sm tabular-nums">
+            {detection ? `${gestures[detection.gesture]} · ${(detection.confidence * 100).toFixed(0)}%`
+              : detecting ? '未检测到指定手势' : running ? '正在启动检测…' : '摄像头已关闭'}
+          </p>
+        </section>
+      </div>
     </main>
   );
 }
