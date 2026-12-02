@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+.npm-cache/
+.venv/
+__pycache__/
+course/data/
+course/runs/
+*.pt

@@ -1,5 +1,7 @@
 # 🦅 神经脉冲群鸟模型 (Neural Murmuration)
 
+《深度学习实践》课程版见 [两类手势操控鸟群](course/README.md)。
+
 一个受自然界椋鸟群（Starling Murmuration）启发的交互式 3D 粒子模拟系统。通过计算机视觉和音频分析技术，让您能够用手势和声音指挥成千上万的粒子，体验仿佛置身于自然奇观中的沉浸式互动。
 
 ![Banner](https://picsum.photos/seed/murmuration/800/400)
