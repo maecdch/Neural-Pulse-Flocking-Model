@@ -145,6 +145,9 @@ def serve(args):
         raise SystemExit("Build the frontend first with npm run build.")
 
     model = load_detector(args.weights)
+    # Warm up before the browser starts sending frames.
+    model.predict(np.zeros((360, 480, 3), dtype=np.uint8), imgsz=IMAGE_SIZE,
+                  conf=args.confidence, device=args.device, verbose=False)
     lock = Lock()
 
     class Handler(SimpleHTTPRequestHandler):
@@ -183,7 +186,10 @@ def serve(args):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.wfile.write(body)
+            except ConnectionError:
+                return  # The browser stopped or moved to a different page.
 
         def log_request(self, code="-", size="-"):
             if urlsplit(self.path).path != "/api/detect" or str(code) != "200":
